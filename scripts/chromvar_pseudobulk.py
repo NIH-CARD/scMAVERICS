@@ -1,5 +1,7 @@
 import muon as mu
 import scanpy as sc
+import anndata as ad
+ad.settings.allow_write_nullable_strings = True
 
 chromvar  = mu.read(snakemake.input.mdata + "/mod/chromvar")
 region = snakemake.params.region

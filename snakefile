@@ -10,7 +10,7 @@ configfile: "config.yaml"
 """File locations"""
 data_dir = '/data/CARD_singlecell/Brain_atlas/PCA_Multiome/' # Define the data directory, explicitly
 work_dir = '/data/CARD_singlecell/PCA_multiome/' # Define the working directory, explictly as the directory of this pipeline
-metadata_table = work_dir+'input/sequenced_samples.csv' # Define where the metadata data exists for each sample to be processed
+metadata_table = work_dir+'input/metadata.csv' # Define where the metadata data exists for each sample to be processed
 gene_markers_file = work_dir+'input/first_pass_genes.csv' # Define where celltypes/cell marker gene 
 
 """Metadata parameters"""
@@ -21,7 +21,7 @@ sample_key = 'CARD_ID' # Key for samples, required in aggregating while preservi
 samples = pd.read_csv(metadata_table)[sample_key].tolist()
 disease_param = 'Path Diag' # Name of the disease parameter
 control = 'control' # Define disease states
-diseases = ['PD', 'DLB'] # Disease states to compare, keep as list of strings, unnecessary 
+diseases = ['AD', 'AD (PCA)'] # Disease states to compare, keep as list of strings, unnecessary 
 disease_comparisons = ['control vs. PD', 'control vs. DLB', 'PD vs. DLB']
 cell_types = pd.read_csv(gene_markers_file)['source'] # Define the cell types to look for, from gene marker file
 design_covariates = ['Age','Sex'] # Design factors/covariates for DGEs and DARs
@@ -38,7 +38,7 @@ min_peak_counts = 1000 # Minimum number of fragments per cell
 min_tsse = 2.5 # Minimum transcription start site enrichment
 
 """ Samples processed so far, remove once all samples have been sequenced"""
-metadata_df = pd.read_csv(work_dir + 'input/sequenced_samples.csv')
+metadata_df = pd.read_csv(work_dir + 'input/metadata.csv')
 working_samples = metadata_df['CARD_ID'].to_list()
 working_batches = metadata_df['batch'].to_list()
 
@@ -67,37 +67,28 @@ envs = {
 
 rule all:
     input:
-        work_dir+'atlas/STL_pseudobulked_rna.h5ad',
-        work_dir+'atlas/STL_pseudobulked_chromvar.h5ad',
-        work_dir+'atlas/STL_pseudobulked_atac.h5ad',
-        work_dir+'atlas/SPL_pseudobulked_rna.h5ad',
-        work_dir+'atlas/SPL_pseudobulked_chromvar.h5ad',
-        work_dir+'atlas/SPL_pseudobulked_atac.h5ad'
+        mdata = work_dir + 'atlas/08_multiome_updated.h5mu'
 """expand(
-work_dir+'data/STL_celltypes/{cell_type}/GSEA_{separating_cluster}_{cell_type}_{control}_{disease}_results.csv',
-cell_type = cell_types,
-separating_cluster = 'celltype',
+work_dir + 'data/SPL_celltypes/{celltype}/SPL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv',
+celltype = cell_types,
 control = 'Control',
 disease = ['AD', 'AD (PCA)']
 ),
 expand(
-work_dir+'data/STL_celltypes/{cell_type}/GSEA_{separating_cluster}_{cell_type}_{control}_{disease}_results.csv',
-cell_type = cell_types,
-separating_cluster = 'celltype',
+work_dir + 'data/SPL_celltypes/{celltype}/SPL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv',
+celltype = cell_types,
 control = 'AD',
 disease = 'AD (PCA)'
 ),
 expand(
-work_dir+'data/SPL_celltypes/{cell_type}/GSEA_{separating_cluster}_{cell_type}_{control}_{disease}_results.csv',
-cell_type = cell_types,
-separating_cluster = 'celltype',
+work_dir + 'data/STL_celltypes/{celltype}/STL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv',
+celltype = cell_types,
 control = 'Control',
 disease = ['AD', 'AD (PCA)']
 ),
 expand(
-work_dir+'data/SPL_celltypes/{cell_type}/GSEA_{separating_cluster}_{cell_type}_{control}_{disease}_results.csv',
-cell_type = cell_types,
-separating_cluster = 'celltype',
+work_dir + 'data/STL_celltypes/{celltype}/STL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv',
+celltype = cell_types,
 control = 'AD',
 disease = 'AD (PCA)'
 ),"""
@@ -529,7 +520,19 @@ rule multiome_cell_type_annotation:
     script:
         work_dir+'scripts/multome_cell_type_annotation.py'"""
 
-
+rule multiome_post_hoc_filter:
+    input:
+        sequenced_metadata = work_dir + 'input/sequenced_samples.csv',
+        old_mdata = work_dir + 'atlas/old_files/08_multiome_updated.h5mu'
+    output:
+        mdata = work_dir + 'atlas/08_multiome.h5mu'
+    container:
+        envs['multiome']
+    resources:
+        runtime=1440, mem_mb = 1000000, slurm_partition='largemem'
+    script:
+        work_dir+'scripts/multiome_posthoc.py'
+"""
 rule multiome_pychromvar:
     input:
         merged_multiome = work_dir + 'atlas/metacell_multiome.h5mu',
@@ -547,6 +550,7 @@ rule multiome_pychromvar:
     script:
         'scripts/multiome_pychromvar.py'
 
+"""
 
 """========================================================================="""
 """                                SPL portion                              """
@@ -697,6 +701,28 @@ rule SPL_disease_gsea:
     script:
         'scripts/rna_GSEA.py'
 
+rule SPL_DEG:
+    input:
+        pseudo_rna = work_dir + 'atlas/SPL_pseudobulked_rna.h5ad'
+    output:
+        output_DGE_data = work_dir + 'data/SPL_celltypes/{celltype}/SPL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv'
+    params:
+        celltype_params = 'celltype',
+        diagnosis_param = disease_param,
+        control = lambda wildcards: wildcards.control,
+        disease = lambda wildcards: wildcards.disease,
+        sample_key=config['sample_key'],
+        celltype = lambda wildcards: wildcards.celltype,
+        formula = "~ Path Diag + AAD + Gender + (1|batch)"
+    singularity:
+        envs['multiome']
+    threads:
+        64
+    resources:
+        runtime=180, mem_mb=200000, slurm_partition='quick'
+    script:
+        'scripts/rna_DEG.py'
+
 """========================================================================="""
 """                                STL portion                              """
 """========================================================================="""
@@ -844,3 +870,25 @@ rule STL_chromvar_pseudobulk:
         runtime=240, mem_mb=1000000, slurm_partition='largemem' 
     script:
         'scripts/chromvar_pseudobulk.py'
+
+rule STL_DEG:
+    input:
+        pseudo_rna = work_dir + 'atlas/STL_pseudobulked_rna.h5ad'
+    output:
+        output_DGE_data = work_dir + 'data/STL_celltypes/{celltype}/STL_DGE_Dreampy_results_{celltype}_{control}_{disease}.csv'
+    params:
+        celltype_params = 'celltype',
+        diagnosis_param = disease_param,
+        control = lambda wildcards: wildcards.control,
+        disease = lambda wildcards: wildcards.disease,
+        sample_key=config['sample_key'],
+        celltype = lambda wildcards: wildcards.celltype,
+        formula = "~ Path Diag + AAD + Gender + (1|batch)"
+    singularity:
+        envs['multiome']
+    threads:
+        64
+    resources:
+        runtime=180, mem_mb=200000, slurm_partition='quick'
+    script:
+        'scripts/rna_DEG.py'

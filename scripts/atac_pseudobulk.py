@@ -1,6 +1,8 @@
 import scanpy as sc
 import decoupler as dc
 import muon as mu
+import anndata as ad
+ad.settings.allow_write_nullable_strings = True
 
 # Open atac
 adata = mu.read(snakemake.input.mdata + "/mod/atac")

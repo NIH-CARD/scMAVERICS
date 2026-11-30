@@ -28,10 +28,18 @@ greatpy_go_set_df = pd.read_csv(snakemake.input.ontologies, delimiter=';')
 greatpy_go_set_df['key'] = greatpy_go_set_df['name'] + ' (' + greatpy_go_set_df['id'] + ')'
 go_mf = greatpy_go_set_df[['key', 'symbol']].groupby('key')['symbol'].apply(list).to_dict()
 
+selected_gene_sets = [
+    'KEGG_2021_Human',
+    'Reactome_Pathways_2024',
+    'GO_Biological_Process_2023',
+    'MSigDB_Hallmark_2020',
+    'CellMarker_2024'
+]
+
 # Calculate GSEA enrichment
 res = gp.gsea(
     data=disease_adata.to_df().T, # row -> genes, column-> samples
-    gene_sets = go_mf,
+    gene_sets = selected_gene_sets, #go_mf,
     cls=disease_adata.obs.disease,
     permutation_num=1000,
     permutation_type='phenotype',

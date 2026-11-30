@@ -6,8 +6,7 @@ import numpy as np
 import scanpy as sc
 import decoupler as dc
 import muon as mu
-from pydeseq2.dds import DeseqDataSet, DefaultInference
-from pydeseq2.ds import DeseqStats
+ad.settings.allow_write_nullable_strings = True
 
 # Open multiome object
 mdata = mu.read_h5mu(snakemake.input.mdata)
@@ -58,7 +57,3 @@ dc.pp.filter_by_prop(
 )
 
 pdata.write_h5ad(snakemake.output.pseudo_rna, compression='gzip')
-
-work_dir+'atlas/STL_pseudobulked_rna.h5ad'
-work_dir+'atlas/STL_pseudobulked_chromvar.h5ad'
-work_dir+'atlas/STL_pseudobulked_atac.h5ad'
